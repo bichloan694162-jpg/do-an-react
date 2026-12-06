@@ -1,10 +1,23 @@
 import React, { useState } from 'react';
 import { X, CreditCard, QrCode, ShieldCheck, CheckCircle2, Loader2, Lock } from 'lucide-react';
+import QrPaymentSection from './QrPaymentSection';
+import {
+  BANK_ACCOUNT_INFO,
+  formatCardNumber,
+  formatCardExpiry,
+  validateQrPayment,
+  validateCardPayment
+} from '../../../utils/paymentValidation';
 
 const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => {
   const [paymentMethod, setPaymentMethod] = useState('qr'); // 'qr' or 'card'
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [errorMessage, setErrorMessage] = useState('');
+
+  // QR verification states
+  const [transferRef, setTransferRef] = useState('');
+  const [hasConfirmedTransfer, setHasConfirmedTransfer] = useState(false);
 
   // Card form state
   const [cardNumber, setCardNumber] = useState('');
@@ -14,39 +27,71 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
 
   if (!isOpen || !bookingDetails) return null;
 
+  const transferNote = `THUENHA ${bookingDetails.propertyId || ''}`.trim();
+
+  const handleCloseModal = () => {
+    if (isProcessing) return;
+    setErrorMessage('');
+    setTransferRef('');
+    setHasConfirmedTransfer(false);
+    setCardNumber('');
+    setCardName('');
+    setExpiry('');
+    setCvv('');
+    onClose();
+  };
+
   const handlePay = (e) => {
     e.preventDefault();
+    setErrorMessage('');
+
+    let verifiedTxnId = '';
+
+    if (paymentMethod === 'qr') {
+      const qrCheck = validateQrPayment({ transferRef, hasConfirmedTransfer });
+      if (!qrCheck.valid) {
+        setErrorMessage(qrCheck.message);
+        return;
+      }
+      verifiedTxnId = qrCheck.cleanedRef;
+    } else {
+      const cardCheck = validateCardPayment({ cardNumber, cardName, expiry, cvv });
+      if (!cardCheck.valid) {
+        setErrorMessage(cardCheck.message);
+        return;
+      }
+      verifiedTxnId = 'TXN' + Math.floor(10000000 + Math.random() * 90000000);
+    }
+
     setIsProcessing(true);
 
-    // Simulate online payment processing (1.5 seconds)
+    // Mô phỏng đối soát giao dịch với ngân hàng (1.5 giây)
     setTimeout(() => {
       setIsProcessing(false);
       setIsSuccess(true);
 
       setTimeout(() => {
         const paymentResult = {
-          paymentMethod: paymentMethod === 'qr' ? 'VietQR VietinBank (NGUYEN THI THUY LINH)' : 'Thẻ quốc tế (Visa/Mastercard)',
+          paymentMethod:
+            paymentMethod === 'qr'
+              ? `VietQR ${BANK_ACCOUNT_INFO.bankName} (${BANK_ACCOUNT_INFO.accountName})`
+              : 'Thẻ quốc tế (Visa/Mastercard)',
           paymentStatus: 'Đã thanh toán 100%',
-          transactionId: 'TXN' + Math.floor(10000000 + Math.random() * 90000000),
+          transactionId: verifiedTxnId,
           paidAt: new Date().toLocaleTimeString('vi-VN') + ' ' + new Date().toLocaleDateString('vi-VN'),
         };
         onPaymentSuccess(paymentResult);
         setIsSuccess(false);
+        setTransferRef('');
+        setHasConfirmedTransfer(false);
         onClose();
       }, 1200);
     }, 1500);
   };
 
-  // Format Card Number (adds space every 4 digits)
-  const handleCardNumberChange = (e) => {
-    const value = e.target.value.replace(/\D/g, '').slice(0, 16);
-    const formatted = value.match(/.{1,4}/g)?.join(' ') || value;
-    setCardNumber(formatted);
-  };
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
+      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden animate-in fade-in zoom-in duration-200 my-4">
         
         {/* Modal Header */}
         <div className="flex justify-between items-center p-4 border-b bg-gray-50">
@@ -55,7 +100,7 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
             <h2 className="font-bold text-lg text-gray-800">Cổng thanh toán trực tuyến an toàn</h2>
           </div>
           <button 
-            onClick={onClose} 
+            onClick={handleCloseModal} 
             disabled={isProcessing}
             className="p-1.5 hover:bg-gray-200 rounded-full transition disabled:opacity-50"
           >
@@ -132,7 +177,7 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
                   )}
                   <div className="flex justify-between">
                     <span>Số người ở:</span>
-                    <span className="font-semibold text-gray-800">{bookingDetails.guests} người</span>
+                    <span className="font-semibold text-gray-800">{bookingDetails.guests || 1} người</span>
                   </div>
                   <div className="flex justify-between">
                     <span>Phí dịch vụ môi giới:</span>
@@ -150,13 +195,16 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
             </div>
 
             {/* Right: Payment Method & Action (3 Cols) */}
-            <div className="md:col-span-3 p-6 flex flex-col justify-between">
+            <div className="md:col-span-3 p-6 flex flex-col justify-between max-h-[85vh] overflow-y-auto">
               <div>
                 {/* Method Tabs */}
-                <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl mb-6">
+                <div className="grid grid-cols-2 gap-2 p-1 bg-gray-100 rounded-xl mb-5">
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('qr')}
+                    onClick={() => {
+                      setPaymentMethod('qr');
+                      setErrorMessage('');
+                    }}
                     className={`flex items-center justify-center py-2.5 px-3 rounded-lg text-xs font-bold transition space-x-1.5 ${
                       paymentMethod === 'qr'
                         ? 'bg-white text-blue-600 shadow-sm'
@@ -169,7 +217,10 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
 
                   <button
                     type="button"
-                    onClick={() => setPaymentMethod('card')}
+                    onClick={() => {
+                      setPaymentMethod('card');
+                      setErrorMessage('');
+                    }}
                     className={`flex items-center justify-center py-2.5 px-3 rounded-lg text-xs font-bold transition space-x-1.5 ${
                       paymentMethod === 'card'
                         ? 'bg-white text-blue-600 shadow-sm'
@@ -181,55 +232,16 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
                   </button>
                 </div>
 
-                {/* Form Tab 1: QR Payment */}
+                {/* Form Tab 1: QR Payment with Mandatory Transfer Verification */}
                 {paymentMethod === 'qr' ? (
-                  <div className="text-center space-y-3">
-                    <div className="bg-white p-2 border-2 border-dashed border-rose-200 rounded-2xl inline-block shadow-md max-w-[240px] mx-auto overflow-hidden">
-                      <img 
-                        src="/vietqr.png" 
-                        alt="QR MB - NGUYEN THI THUY LINH" 
-                        className="w-full h-auto rounded-xl object-contain mx-auto shadow-xs"
-                      />
-                    </div>
-                    
-                    <div className="bg-rose-50/70 p-3 rounded-xl text-left text-xs space-y-2 border border-rose-200">
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500">Chủ tài khoản:</span>
-                        <span className="font-bold text-rose-950 text-sm">NGUYEN THI THUY LINH</span>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500">Số tài khoản:</span>
-                        <div className="flex items-center space-x-1.5">
-                          <span className="font-bold text-rose-700 font-mono text-sm">03068733156789</span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              navigator.clipboard.writeText('03068733156789');
-                              alert('Đã sao chép số tài khoản: 03068733156789');
-                            }}
-                            className="text-[10px] bg-rose-200/80 hover:bg-rose-300 text-rose-900 font-semibold px-1.5 py-0.5 rounded transition"
-                          >
-                            Sao chép
-                          </button>
-                        </div>
-                      </div>
-                      <div className="flex justify-between items-center">
-                        <span className="text-gray-500">Ngân hàng:</span>
-                        <span className="font-bold text-gray-800 text-right">
-                          MB (Ngân hàng Quân đội)
-                        </span>
-                      </div>
-                      <div className="flex justify-between items-center border-t border-rose-100 pt-1.5">
-                        <span className="text-gray-500">Nội dung CK:</span>
-                        <span className="font-semibold text-gray-700 font-mono">
-                          THUENHA {bookingDetails.propertyId}
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-gray-400">
-                      Mở ứng dụng Ngân hàng (VietinBank, Vietcombank, MB, BIDV, Techcombank...) hoặc MoMo quét mã để thanh toán tức thì
-                    </p>
-                  </div>
+                  <QrPaymentSection
+                    amount={bookingDetails.totalPrice}
+                    transferNote={transferNote}
+                    transferRef={transferRef}
+                    onTransferRefChange={setTransferRef}
+                    hasConfirmedTransfer={hasConfirmedTransfer}
+                    onConfirmToggle={setHasConfirmedTransfer}
+                  />
                 ) : (
                   /* Form Tab 2: Credit Card */
                   <form onSubmit={handlePay} id="card-form" className="space-y-3 text-left">
@@ -245,7 +257,7 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
                           placeholder="4111 2222 3333 4444"
                           maxLength={19}
                           value={cardNumber}
-                          onChange={handleCardNumberChange}
+                          onChange={(e) => setCardNumber(formatCardNumber(e.target.value))}
                           className="w-full pl-10 p-2.5 border rounded-lg text-sm font-mono outline-none focus:ring-2 focus:ring-blue-600"
                         />
                       </div>
@@ -276,7 +288,7 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
                           placeholder="12/28"
                           maxLength={5}
                           value={expiry}
-                          onChange={(e) => setExpiry(e.target.value)}
+                          onChange={(e) => setExpiry(formatCardExpiry(e.target.value))}
                           className="w-full p-2.5 border rounded-lg text-sm font-mono outline-none focus:ring-2 focus:ring-blue-600"
                         />
                       </div>
@@ -290,7 +302,7 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
                           placeholder="123"
                           maxLength={3}
                           value={cvv}
-                          onChange={(e) => setCvv(e.target.value)}
+                          onChange={(e) => setCvv(e.target.value.replace(/\D/g, '').slice(0, 3))}
                           className="w-full p-2.5 border rounded-lg text-sm font-mono outline-none focus:ring-2 focus:ring-blue-600"
                         />
                       </div>
@@ -300,7 +312,12 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
               </div>
 
               {/* Submit Button */}
-              <div className="mt-6 pt-4 border-t">
+              <div className="mt-5 pt-4 border-t space-y-2">
+                {errorMessage && (
+                  <p className="text-xs font-bold text-rose-600 bg-rose-50 p-2.5 rounded-lg border border-rose-200 text-center">
+                    ⚠️ {errorMessage}
+                  </p>
+                )}
                 <button
                   type="button"
                   onClick={handlePay}
@@ -310,13 +327,15 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
                   {isProcessing ? (
                     <>
                       <Loader2 size={18} className="animate-spin" />
-                      <span>Đang xử lý giao dịch...</span>
+                      <span>Đang đối soát giao dịch ngân hàng...</span>
                     </>
                   ) : (
                     <>
                       <ShieldCheck size={18} />
                       <span>
-                        Xác nhận thanh toán {bookingDetails.totalPrice.toLocaleString('vi-VN')} ₫
+                        {paymentMethod === 'qr'
+                          ? `Kiểm tra & Hoàn tất thanh toán ${bookingDetails.totalPrice.toLocaleString('vi-VN')} ₫`
+                          : `Xác nhận thanh toán ${bookingDetails.totalPrice.toLocaleString('vi-VN')} ₫`}
                       </span>
                     </>
                   )}
@@ -324,7 +343,7 @@ const PaymentModal = ({ isOpen, onClose, bookingDetails, onPaymentSuccess }) => 
 
                 <div className="flex items-center justify-center space-x-1.5 mt-2 text-[11px] text-gray-400">
                   <Lock size={12} />
-                  <span>Bảo mật chuẩn quốc tế SSL 256-bit</span>
+                  <span>Chỉ hoàn tất hợp đồng khi đã xác minh giao dịch thanh toán hợp lệ</span>
                 </div>
               </div>
 

@@ -93,6 +93,22 @@ export const authService = {
    */
   register: (userData) => {
     return axiosClient.post('/auth/register', userData);
+  },
+
+  /**
+   * Gửi yêu cầu xác minh quên mật khẩu (nhận mã OTP)
+   * @param {string} email
+   */
+  forgotPassword: (email) => {
+    return axiosClient.post('/auth/forgot-password', { email });
+  },
+
+  /**
+   * Xác minh mã OTP và đặt lại mật khẩu mới
+   * @param {Object} data - { email, otp, newPassword }
+   */
+  resetPassword: (data) => {
+    return axiosClient.post('/auth/reset-password', data);
   }
 };
 

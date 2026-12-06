@@ -298,19 +298,60 @@ function AppContent() {
     fetchProperties();
   };
 
-  // Handle Delete Property (Host)
+  // Handle Delete Property (CHỈ CHỦ NHÀ ĐĂNG BÀI MỚI ĐƯỢC XÓA - NGƯỜI THUÊ KHÔNG ĐƯỢC XÓA)
   const handleDeleteProperty = async (propertyId) => {
-    if (window.confirm('Bạn có chắc chắn muốn xóa tin đăng này không?')) {
+    if (!currentUser) {
+      addToast('Vui lòng đăng nhập tài khoản Chủ nhà để quản lý bài đăng!', 'warning');
+      setIsAuthOpen(true);
+      return;
+    }
+
+    if (currentUser.role !== 'host') {
+      addToast('Tài khoản Người thuê không có quyền xóa bài đăng!', 'error');
+      return;
+    }
+
+    const targetProp = properties.find((p) => String(p.id) === String(propertyId));
+    
+    // Kiểm tra quyền sở hữu
+    if (targetProp) {
+      const isOwner =
+        (targetProp.creatorId && String(targetProp.creatorId) === String(currentUser.id)) ||
+        (targetProp.creatorEmail && currentUser.email && targetProp.creatorEmail.toLowerCase() === currentUser.email.toLowerCase());
+
+      if (!isOwner) {
+        addToast('Bạn không có quyền xóa bài đăng này! Chỉ người đăng bài mới được xóa.', 'error');
+        return;
+      }
+    }
+
+    if (window.confirm('Bạn có chắc chắn muốn xóa bài đăng này của bạn không?')) {
       try {
         const res = await propertyService.delete(propertyId);
         if (res.success) {
-          addToast(res.message, 'info');
+          addToast(res.message || 'Đã xóa bài đăng của bạn thành công!', 'info');
           fetchProperties();
         }
       } catch (err) {
-        addToast(err?.message || 'Lỗi khi xóa bài đăng!', 'error');
+        addToast(err?.response?.data?.message || err?.message || 'Lỗi khi xóa bài đăng!', 'error');
       }
     }
+  };
+
+  // Mở modal Đăng tin: ĐĂNG NHẬP VỚI VAI TRÒ CHỦ NHÀ MỚI ĐƯỢC ĐĂNG TIN (NGƯỜI THUÊ KHÔNG ĐƯỢC ĐĂNG TIN)
+  const handleOpenCreateProperty = () => {
+    if (!currentUser) {
+      addToast('Vui lòng đăng nhập tài khoản Chủ nhà (Host) trước khi đăng tin!', 'warning');
+      setIsAuthOpen(true);
+      return;
+    }
+
+    if (currentUser.role !== 'host') {
+      addToast('Tài khoản Người thuê không có quyền đăng tin! Vui lòng sử dụng tài khoản Chủ nhà (Host).', 'error');
+      return;
+    }
+
+    setIsCreateOpen(true);
   };
 
   // Handle Booking Create
@@ -360,7 +401,7 @@ function AppContent() {
           bookingsCount={bookings.length}
           wishlistCount={wishlist.length}
           onOpenAuth={() => setIsAuthOpen(true)}
-          onOpenCreate={() => setIsCreateOpen(true)}
+          onOpenCreate={handleOpenCreateProperty}
           onLogout={handleLogout}
         />
 
@@ -426,6 +467,7 @@ function AppContent() {
           onClose={() => setIsCreateOpen(false)}
           onAddProperty={handleAddProperty}
           currentUser={currentUser}
+          onOpenAuth={() => setIsAuthOpen(true)}
         />
 
       </div>

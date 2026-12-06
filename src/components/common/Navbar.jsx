@@ -88,14 +88,16 @@ const Navbar = ({
 
           {/* Right Action Buttons */}
           <div className="hidden md:flex items-center space-x-3">
-            {/* Nút đăng tin cho thuê */}
-            <button
-              onClick={onOpenCreate}
-              className="flex items-center space-x-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95"
-            >
-              <PlusCircle size={18} />
-              <span>Đăng tin cho thuê</span>
-            </button>
+            {/* Nút đăng tin cho thuê: Ẩn đối với Người thuê (chỉ hiện cho Khách chưa đăng nhập hoặc Chủ nhà) */}
+            {(!currentUser || currentUser.role === 'host') && (
+              <button
+                onClick={onOpenCreate}
+                className="flex items-center space-x-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-4 py-2.5 rounded-xl text-sm font-bold shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95"
+              >
+                <PlusCircle size={18} />
+                <span>Đăng tin cho thuê</span>
+              </button>
+            )}
 
             {/* User Account / Auth */}
             {currentUser ? (
@@ -170,16 +172,18 @@ const Navbar = ({
               </span>
             )}
           </Link>
-          <button
-            onClick={() => {
-              setMobileMenuOpen(false);
-              onOpenCreate();
-            }}
-            className="w-full flex items-center justify-center space-x-2 bg-blue-600 text-white py-2.5 rounded-xl text-sm font-bold"
-          >
-            <PlusCircle size={18} />
-            <span>Đăng tin cho thuê</span>
-          </button>
+          {(!currentUser || currentUser.role === 'host') && (
+            <button
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onOpenCreate();
+              }}
+              className="w-full flex items-center justify-center space-x-2 bg-blue-600 text-white py-2.5 rounded-xl text-sm font-bold"
+            >
+              <PlusCircle size={18} />
+              <span>Đăng tin cho thuê</span>
+            </button>
+          )}
           {currentUser ? (
             <div className="pt-3 border-t border-gray-100 flex items-center justify-between">
               <div className="flex items-center space-x-2">

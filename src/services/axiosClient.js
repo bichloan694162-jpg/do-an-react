@@ -7,6 +7,7 @@ const STORAGE_BOOKINGS = 'longrent_api_bookings';
 const STORAGE_USERS = 'longrent_api_users';
 const STORAGE_REVIEWS = 'longrent_api_reviews';
 const STORAGE_WISHLIST = 'longrent_api_wishlist';
+const STORAGE_RESET_OTPS = 'longrent_api_reset_otps';
 
 // Helper to init storage if not present
 const getStoredData = (key, defaultVal) => {
@@ -43,6 +44,9 @@ if (!localStorage.getItem(STORAGE_BOOKINGS)) {
 }
 if (!localStorage.getItem(STORAGE_WISHLIST)) {
   localStorage.setItem(STORAGE_WISHLIST, JSON.stringify([]));
+}
+if (!localStorage.getItem(STORAGE_RESET_OTPS)) {
+  localStorage.setItem(STORAGE_RESET_OTPS, JSON.stringify({}));
 }
 
 /**
@@ -185,6 +189,31 @@ const customVercelAdapter = async (config) => {
 
     // POST /api/v1/properties (Đăng tin mới)
     if (method.toLowerCase() === 'post') {
+      const storedUserRaw = localStorage.getItem('longrent_auth_user');
+      const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+      const creatorId = parsedData.creatorId || storedUser?.id;
+      const creatorEmail = parsedData.creatorEmail || storedUser?.email;
+      const creatorName = parsedData.creatorName || storedUser?.name;
+      const creatorRole = parsedData.creatorRole || storedUser?.role;
+
+      if (!creatorId && !storedUser) {
+        return Promise.reject({
+          response: {
+            status: 401,
+            data: { success: false, message: 'Bạn phải đăng nhập tài khoản trước khi thực hiện đăng tin cho thuê!' }
+          }
+        });
+      }
+
+      if (creatorRole !== 'host') {
+        return Promise.reject({
+          response: {
+            status: 403,
+            data: { success: false, message: 'Tài khoản Người thuê không có quyền đăng tin! Chỉ Chủ nhà (Host) mới được đăng tin.' }
+          }
+        });
+      }
+
       if (!parsedData.title || !parsedData.price || !parsedData.location) {
         return Promise.reject({
           response: {
@@ -197,11 +226,15 @@ const customVercelAdapter = async (config) => {
       const newProp = {
         id: Date.now(),
         ...parsedData,
+        creatorId: creatorId,
+        creatorEmail: creatorEmail,
+        creatorName: creatorName,
         price: Number(parsedData.price),
         deposit: Number(parsedData.deposit || parsedData.price),
         rating: 5.0,
         reviewsCount: 0,
         isAvailable: true,
+        isPaid: parsedData.isPaid !== undefined ? parsedData.isPaid : true,
         createdAt: new Date().toISOString()
       };
 
@@ -244,6 +277,51 @@ const customVercelAdapter = async (config) => {
 
     // DELETE /api/v1/properties/:id
     if (method.toLowerCase() === 'delete') {
+      if (!found) {
+        return Promise.reject({
+          response: {
+            status: 404,
+            data: { success: false, message: `Không tìm thấy tin đăng với mã #${id}` }
+          }
+        });
+      }
+
+      const storedUserRaw = localStorage.getItem('longrent_auth_user');
+      const storedUser = storedUserRaw ? JSON.parse(storedUserRaw) : null;
+
+      if (!storedUser) {
+        return Promise.reject({
+          response: {
+            status: 401,
+            data: { success: false, message: 'Vui lòng đăng nhập tài khoản Chủ nhà để thực hiện xóa bài đăng!' }
+          }
+        });
+      }
+
+      if (storedUser.role !== 'host') {
+        return Promise.reject({
+          response: {
+            status: 403,
+            data: { success: false, message: 'Tài khoản Người thuê không có quyền xóa bài đăng!' }
+          }
+        });
+      }
+
+      // Kiểm tra quyền: Chỉ người đăng bài mới được xóa
+      const isCreator =
+        (found.creatorId && String(found.creatorId) === String(storedUser.id)) ||
+        (found.creatorEmail && storedUser.email && found.creatorEmail.toLowerCase() === storedUser.email.toLowerCase());
+
+      // Nếu không phải người đăng bài -> Chặn xóa
+      if (!isCreator) {
+        return Promise.reject({
+          response: {
+            status: 403,
+            data: { success: false, message: 'Bạn không có quyền xóa bài đăng này! Chỉ người đăng bài mới được xóa.' }
+          }
+        });
+      }
+
       const remaining = properties.filter((p) => String(p.id) !== String(id));
       setStoredData(STORAGE_PROPERTIES, remaining);
       return {
@@ -280,6 +358,15 @@ const customVercelAdapter = async (config) => {
           response: {
             status: 400,
             data: { success: false, message: 'Thiếu thông tin người thuê hoặc căn nhà!' }
+          }
+        });
+      }
+
+      if (!parsedData.paymentStatus || !parsedData.paymentStatus.includes('Đã thanh toán')) {
+        return Promise.reject({
+          response: {
+            status: 400,
+            data: { success: false, message: 'Chưa hoàn tất thanh toán! Hợp đồng chỉ được tạo khi thanh toán thành công.' }
           }
         });
       }
@@ -424,6 +511,141 @@ const customVercelAdapter = async (config) => {
       data: { success: true, message: 'Đăng ký tài khoản thành công!', user: safeUser, token: safeUser.token },
       status: 201,
       statusText: 'Created',
+      headers: { 'content-type': 'application/json' },
+      config
+    };
+  }
+
+  // POST /api/v1/auth/forgot-password (Gửi mã xác minh khôi phục mật khẩu)
+  if (cleanUrl === 'auth/forgot-password') {
+    const { email } = parsedData || {};
+    const cleanEmail = (email || '').trim().toLowerCase();
+    let users = getStoredData(STORAGE_USERS, []);
+
+    if (!cleanEmail) {
+      return Promise.reject({
+        response: {
+          status: 400,
+          data: { success: false, message: 'Vui lòng nhập địa chỉ Email đã đăng ký!' }
+        }
+      });
+    }
+
+    const matchUser = users.find((u) => u.email.toLowerCase() === cleanEmail);
+    if (!matchUser) {
+      return Promise.reject({
+        response: {
+          status: 404,
+          data: { success: false, message: 'Không tìm thấy tài khoản nào với Email này!' }
+        }
+      });
+    }
+
+    const otp = String(Math.floor(100000 + Math.random() * 900000));
+    const otps = getStoredData(STORAGE_RESET_OTPS, {});
+    otps[cleanEmail] = {
+      otp,
+      expiresAt: Date.now() + 5 * 60 * 1000 // Hiệu lực 5 phút
+    };
+    setStoredData(STORAGE_RESET_OTPS, otps);
+
+    return {
+      data: {
+        success: true,
+        message: `Đã gửi mã xác minh OTP đến ${cleanEmail}!`,
+        demoOtp: otp,
+        userName: matchUser.name
+      },
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'application/json' },
+      config
+    };
+  }
+
+  // POST /api/v1/auth/reset-password (Xác minh OTP và đặt lại mật khẩu mới)
+  if (cleanUrl === 'auth/reset-password') {
+    const { email, otp, newPassword } = parsedData || {};
+    const cleanEmail = (email || '').trim().toLowerCase();
+    let users = getStoredData(STORAGE_USERS, []);
+
+    if (!cleanEmail || !otp || !newPassword) {
+      return Promise.reject({
+        response: {
+          status: 400,
+          data: { success: false, message: 'Vui lòng nhập đầy đủ Email, mã xác minh OTP và mật khẩu mới!' }
+        }
+      });
+    }
+
+    if (newPassword.length < 6) {
+      return Promise.reject({
+        response: {
+          status: 400,
+          data: { success: false, message: 'Mật khẩu mới phải có ít nhất 6 ký tự!' }
+        }
+      });
+    }
+
+    const otps = getStoredData(STORAGE_RESET_OTPS, {});
+    const record = otps[cleanEmail];
+    if (!record) {
+      return Promise.reject({
+        response: {
+          status: 400,
+          data: { success: false, message: 'Bạn chưa yêu cầu mã xác minh hoặc mã đã được sử dụng!' }
+        }
+      });
+    }
+
+    if (Date.now() > record.expiresAt) {
+      delete otps[cleanEmail];
+      setStoredData(STORAGE_RESET_OTPS, otps);
+      return Promise.reject({
+        response: {
+          status: 400,
+          data: { success: false, message: 'Mã xác minh OTP đã hết hạn! Vui lòng yêu cầu gửi lại mã mới.' }
+        }
+      });
+    }
+
+    if (String(record.otp).trim() !== String(otp).trim()) {
+      return Promise.reject({
+        response: {
+          status: 400,
+          data: { success: false, message: 'Mã xác minh OTP không chính xác! Vui lòng kiểm tra lại.' }
+        }
+      });
+    }
+
+    const userIndex = users.findIndex((u) => u.email.toLowerCase() === cleanEmail);
+    if (userIndex === -1) {
+      return Promise.reject({
+        response: {
+          status: 404,
+          data: { success: false, message: 'Tài khoản không tồn tại trong hệ thống!' }
+        }
+      });
+    }
+
+    users[userIndex] = { ...users[userIndex], password: newPassword };
+    setStoredData(STORAGE_USERS, users);
+
+    delete otps[cleanEmail];
+    setStoredData(STORAGE_RESET_OTPS, otps);
+
+    const safeUser = { ...users[userIndex], token: 'jwt_token_' + Date.now() };
+    delete safeUser.password;
+
+    return {
+      data: {
+        success: true,
+        message: 'Xác minh thành công! Mật khẩu đã được cập nhật.',
+        user: safeUser,
+        token: safeUser.token
+      },
+      status: 200,
+      statusText: 'OK',
       headers: { 'content-type': 'application/json' },
       config
     };

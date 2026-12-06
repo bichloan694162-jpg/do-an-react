@@ -41,6 +41,12 @@ const PropertyCard = ({
     }
   };
 
+  // CHỈ CHỦ NHÀ ĐĂNG BÀI MỚI CÓ QUYỀN XÓA BÀI ĐĂNG (NGƯỜI THUÊ KHÔNG ĐƯỢC XÓA)
+  const isOwner = currentUser && currentUser.role === 'host' && (
+    (property.creatorId && String(property.creatorId) === String(currentUser.id)) ||
+    (property.creatorEmail && currentUser.email && property.creatorEmail.toLowerCase() === currentUser.email.toLowerCase())
+  );
+
   const handleDeleteClick = (e) => {
     e.preventDefault();
     e.stopPropagation();
@@ -92,15 +98,22 @@ const PropertyCard = ({
           />
         </button>
 
-        {/* Delete button (if user is host) */}
-        {currentUser && currentUser.role === 'host' && onDelete && (
-          <button
-            onClick={handleDeleteClick}
-            title="Xóa tin đăng này"
-            className="absolute bottom-3 right-3 w-8 h-8 rounded-full bg-rose-600/90 hover:bg-rose-700 text-white flex items-center justify-center transition shadow-md"
-          >
-            <Trash2 size={15} />
-          </button>
+        {/* CHỈ NGƯỜI ĐĂNG BÀI MỚI ĐƯỢC XÓA & HIỂN THỊ BADGE BÀI ĐĂNG CỦA BẠN */}
+        {isOwner && (
+          <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between pointer-events-none">
+            <span className="bg-emerald-600/95 backdrop-blur-md text-white text-[10px] font-bold px-2.5 py-1 rounded-lg shadow-sm flex items-center pointer-events-auto">
+              <ShieldCheck size={12} className="mr-1" /> Bài đăng của bạn
+            </span>
+            {onDelete && (
+              <button
+                onClick={handleDeleteClick}
+                title="Xóa bài đăng của bạn"
+                className="w-8 h-8 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center transition shadow-md pointer-events-auto active:scale-90"
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
         )}
       </div>
 

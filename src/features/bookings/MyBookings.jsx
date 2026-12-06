@@ -149,6 +149,16 @@ const MyBookings = ({ bookings = [], onCancelBooking }) => {
                   {/* Contract Specs Box */}
                   <div className="bg-slate-50 rounded-2xl p-4 space-y-2.5 text-xs text-gray-700 border border-slate-100 mb-4">
                     
+                    {/* Trạng thái thanh toán thành công */}
+                    <div className="flex justify-between items-center pb-2 border-b border-gray-200">
+                      <span className="text-gray-500 flex items-center">
+                        <ShieldCheck size={14} className="mr-1.5 text-emerald-600" /> Thanh toán:
+                      </span>
+                      <span className="inline-flex items-center text-emerald-700 bg-emerald-50 border border-emerald-200 font-bold px-2 py-0.5 rounded-md text-[11px]">
+                        ✓ {booking.paymentStatus || 'Đã thanh toán 100%'}
+                      </span>
+                    </div>
+
                     {/* Customer */}
                     <div className="flex justify-between items-center pb-2 border-b border-gray-200">
                       <span className="text-gray-500 flex items-center">

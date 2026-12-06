@@ -5,7 +5,7 @@ import {
   ShieldCheck, Phone, Clock, 
   FileText, Sparkles, Copy, CheckCheck, 
   ArrowLeft, Bed, Bath, Maximize2, 
-  AlertCircle, Share2, Heart, Award
+  AlertCircle, Share2, Heart, Award, Trash2
 } from 'lucide-react';
 import PaymentModal from '../bookings/components/PaymentModal';
 import ReviewSection from './components/ReviewSection';
@@ -105,6 +105,36 @@ const PropertyDetail = ({ currentUser, onRequireAuth, onAddBooking }) => {
   const handleShare = () => {
     navigator.clipboard.writeText(window.location.href);
     addToast('Đã sao chép đường link căn hộ này!', 'info');
+  };
+
+  // CHỈ CHỦ NHÀ ĐĂNG BÀI MỚI ĐƯỢC QUYỀN XÓA (NGƯỜI THUÊ KHÔNG ĐƯỢC XÓA)
+  const isOwner = currentUser && currentUser.role === 'host' && property && (
+    (property.creatorId && String(property.creatorId) === String(currentUser.id)) ||
+    (property.creatorEmail && currentUser.email && property.creatorEmail.toLowerCase() === currentUser.email.toLowerCase())
+  );
+
+  const handleDeleteProperty = async () => {
+    if (!currentUser || currentUser.role !== 'host') {
+      addToast('Tài khoản Người thuê không có quyền xóa bài đăng!', 'error');
+      return;
+    }
+
+    if (!isOwner) {
+      addToast('Bạn không có quyền xóa bài đăng này! Chỉ người đăng bài mới được xóa.', 'error');
+      return;
+    }
+
+    if (window.confirm('Bạn có chắc chắn muốn xóa bài đăng này của bạn không? Thao tác này sẽ gỡ bài đăng khỏi hệ thống.')) {
+      try {
+        const res = await propertyService.delete(property.id);
+        if (res.success) {
+          addToast(res.message || 'Đã xóa bài đăng của bạn thành công!', 'info');
+          navigate('/');
+        }
+      } catch (err) {
+        addToast(err?.response?.data?.message || err?.message || 'Lỗi khi xóa bài đăng!', 'error');
+      }
+    }
   };
 
   if (loading) {
@@ -244,6 +274,32 @@ const PropertyDetail = ({ currentUser, onRequireAuth, onAddBooking }) => {
           </button>
         </div>
       </div>
+
+      {/* Owner Control Banner: CHỈ NGƯỜI ĐĂNG BÀI MỚI CÓ QUYỀN XÓA */}
+      {isOwner && (
+        <div className="mb-6 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 border-2 border-emerald-300 p-4 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center space-x-3 text-emerald-900 text-xs sm:text-sm">
+            <div className="w-9 h-9 bg-emerald-600 text-white rounded-xl flex items-center justify-center shrink-0 shadow-xs">
+              <ShieldCheck size={20} />
+            </div>
+            <div>
+              <p className="font-extrabold text-emerald-950">
+                Bài đăng của bạn (Chính chủ)
+              </p>
+              <p className="text-xs text-emerald-700">
+                Chỉ tài khoản của bạn mới có quyền quản lý và xóa bài đăng này khỏi hệ thống LongRent.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={handleDeleteProperty}
+            className="bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow-md shadow-rose-500/20 flex items-center space-x-1.5 shrink-0 active:scale-95"
+          >
+            <Trash2 size={16} />
+            <span>Xóa bài đăng này</span>
+          </button>
+        </div>
+      )}
 
       {/* Title & Badges */}
       <div className="mb-6">
@@ -653,8 +709,14 @@ const PropertyDetail = ({ currentUser, onRequireAuth, onAddBooking }) => {
           isOpen={isPaymentOpen}
           onClose={() => setIsPaymentOpen(false)}
           bookingDetails={{
+            propertyId: property.id,
             propertyTitle: property.title,
+            propertyLocation: property.location,
             propertyImage: images[0],
+            customerName: customerName.trim(),
+            customerPhone: customerPhone.trim(),
+            guests: guests,
+            moveInOption: moveInOption,
             monthlyPrice: monthlyPrice,
             totalPrice: totalFirstPayment,
             rentalDuration: `${rentalMonths} tháng`,
